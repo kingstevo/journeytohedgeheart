@@ -21,6 +21,7 @@ let maxPlatformSpeed = 5;
 let platToVelFactor = 6.5;       // world units per second for each unit of platform speed
 let gravity = 26;
 let jumpVelocity = 9.5;
+let jumpBonus = 3;                // clearing an obstacle by jumping over it pays this many times its pass-by score
 let gameSpeedUpInterval = 10;    // seconds
 let gameSpeedUpFactor = 0.2;     // addition to platform speed each interval
 let obstacleMinGap = 2200;       // milliseconds, divided by platform speed
@@ -852,7 +853,8 @@ function approachSpeed(obs) {
 function addObstacle() {
     // name, speedFactor (how fast it comes at you), width (world units), flyHeight,
     // flat (lies in the road: only a hedgehog on the ground falls in),
-    // jumpable (can the hedgehog clear it?), tween (animation), score (seconds knocked off)
+    // jumpable (can the hedgehog clear it?), tween (animation), score (seconds knocked off for
+    // getting past it; jumping over it pays jumpBonus times as much, or jumpScore if given)
     let obstacles = [
         { name: 'cactusS', speedFactor: 1, width: 1.2, jumpable: true, tween: false, score: 3600 },
         { name: 'flamingo', speedFactor: 1.3, width: 1.5, jumpable: false, tween: 'wobble', score: 3600 },
@@ -877,8 +879,9 @@ function addObstacle() {
             // a big cactus to dodge with a small one in each other lane: jump or lose
             lane = fairLane(lane, obstacles[4]);
             renderObstacle({ ...obstacles[4], score: chosenObstacle.score, lane: lane });
+            // the small ones pay nothing to run past, but the full jump bonus to leap
             [0, 1, 2].filter((l) => l !== lane).forEach((l) => {
-                renderObstacle({ ...obstacles[0], score: 0, lane: l });
+                renderObstacle({ ...obstacles[0], score: 0, jumpScore: obstacles[0].score * jumpBonus, lane: l });
             });
             break;
         case 'pothole': {
@@ -936,7 +939,9 @@ function renderObstacle(obs) {
         phase: Math.random() * Math.PI * 2,
         age: 0,
         passed: false,  // has the hedgehog got past it yet?
-        score: obs.score * platformSpeed
+        score: obs.score * platformSpeed,
+        jumpScore: (obs.jumpScore !== undefined ? obs.jumpScore : obs.score * jumpBonus) * platformSpeed,
+        jumped: false   // did the hedgehog go over the top of it?
     };
     obstacle.x = obstacle.baseX;
     obstacle.previousZ = obstacle.z;
@@ -1032,6 +1037,16 @@ function collides(obstacle) {
     const bottom = obstacle.ground + obstacle.y + obstacle.height * 0.1;
     const top = obstacle.ground + obstacle.y + obstacle.height * 0.78;
     return player.y < top && player.y + player.height > bottom;
+}
+
+// Is the hedgehog in the air above this obstacle as it goes by underneath?
+// (Ducking under a bird does not count: its feet must be above the bird's.)
+function jumpsOver(obstacle) {
+    if (player.onFloor) return false;
+    if (obstacle.z < -0.75 || obstacle.previousZ > 0.75) return false;
+    const reach = obstacle.parameters.flat ? obstacle.width * 0.33 + 0.15 : obstacle.width * 0.32 + player.halfWidth;
+    if (Math.abs(obstacle.x - player.x) > reach) return false;
+    return player.y > obstacle.ground + obstacle.y;
 }
 
 function hitObstacle(obstacle) {
@@ -1302,16 +1317,16 @@ function updateShades(dt) {
     }
 }
 
-function showPassedCelebration(obstacle) {
-    if (obstacle.score <= 0) return;
+function showPassedCelebration(obstacle, saved) {
+    if (saved <= 0) return;
     // a chip showing the time saved pops up over the obstacle's head as it goes by
-    const chip = makeChip(obstacle.score);
+    const chip = makeChip(saved, obstacle.jumped);
     const top = obstacle.ground + obstacle.y + obstacle.height;
     chip.position.set(obstacle.x, THREE.MathUtils.clamp(top + 0.5, 1.9, 3.6), 0.4);
     chip.userData.age = 0;
     scene.add(chip);
     chips.push(chip);
-    playSound('pass', { pan: obstacle.x / (laneWidth * 1.5) });
+    playSound(obstacle.jumped ? 'jumpPass' : 'pass', { pan: obstacle.x / (laneWidth * 1.5) });
 }
 
 // Split a time into scoreboard cells. Leading units that are zero are dropped
@@ -1333,30 +1348,39 @@ function timeCells(totalSeconds, keepAll) {
     return cells;
 }
 
-// A chunky 3D token with the time saved on its face, laid out like the scoreboard
-function makeChip(seconds) {
+// A chunky 3D token with the time saved on its face, laid out like the scoreboard.
+// A jump earns a gold one, a little larger, marked JUMP and the multiplier.
+function makeChip(seconds, jumped = false) {
     const cells = timeCells(seconds, false);
-    const cellWidth = 100, signWidth = 60, pad = 16, canvasHeight = 128;
+    const cellWidth = 100, signWidth = jumped ? 120 : 60, pad = 16, canvasHeight = 128;
     const canvasWidth = signWidth + cells.length * cellWidth + pad;
 
     const face = canvasTexture(canvasWidth, canvasHeight, (ctx) => {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffffff';
         ctx.font = '800 68px Nunito, sans-serif';
-        ctx.fillText('−', pad / 2 + signWidth / 2, 72);
+        if (jumped) {
+            ctx.fillStyle = '#5a3300';
+            ctx.font = '800 30px Nunito, sans-serif';
+            ctx.fillText('JUMP', pad / 2 + signWidth / 2, 52);
+            ctx.font = '800 40px Nunito, sans-serif';
+            ctx.fillText('\u00d7' + jumpBonus, pad / 2 + signWidth / 2, 98);
+        } else {
+            ctx.fillText('\u2212', pad / 2 + signWidth / 2, 72);
+        }
         cells.forEach((cell, i) => {
             const x = pad / 2 + signWidth + i * cellWidth + cellWidth / 2;
             ctx.fillStyle = '#ffffff';
             ctx.font = '800 64px Nunito, sans-serif';
             ctx.fillText(cell.text, x, 72);
-            ctx.fillStyle = '#0b3d5c';
+            ctx.fillStyle = jumped ? '#5a3300' : '#0b3d5c';
             ctx.font = '800 24px Nunito, sans-serif';
             ctx.fillText(cell.label.toUpperCase(), x, 106);
         });
     });
     face.wrapS = face.wrapT = THREE.ClampToEdgeWrapping;
 
-    const height = 0.5, width = height * canvasWidth / canvasHeight, radius = 0.13, depth = 0.08, bevel = 0.03;
+    const height = jumped ? 0.6 : 0.5, width = height * canvasWidth / canvasHeight, radius = 0.13, depth = 0.08, bevel = 0.03;
     const w = width / 2 - bevel, h = height / 2 - bevel;
     const outline = new THREE.Shape();
     outline.moveTo(-w + radius, -h);
@@ -1375,7 +1399,7 @@ function makeChip(seconds) {
 
     const chip = new THREE.Group();
     const body = new THREE.Mesh(bodyGeometry, new THREE.MeshLambertMaterial({
-        color: 0x12b5e0, emissive: 0x06506a, transparent: true
+        color: jumped ? 0xffb81f : 0x12b5e0, emissive: jumped ? 0x6a4000 : 0x06506a, transparent: true
     }));
     const label = new THREE.Mesh(
         new THREE.PlaneGeometry(width, height),
@@ -1645,6 +1669,13 @@ function playSound(name, o = {}) {
             tone({ from: hz(note + 12), delay: 0.14, length: 0.5, level: 0.08, pan: o.pan });
             break;
         }
+        case 'jumpPass':
+            // the pass chime, topped with a bright run up the scale
+            playSound('pass', o);
+            [84, 88, 91, 96].forEach((note, i) => tone({
+                type: 'triangle', from: hz(note), delay: 0.05 + i * 0.05, length: 0.3, level: 0.09, pan: o.pan
+            }));
+            break;
         case 'hit':
             sample('obstacleHit', 0.6);
             tone({ from: 160, to: 38, length: 0.4, level: 0.9 });
@@ -1964,10 +1995,14 @@ function update() {
 
         if (collides(obstacle)) {
             hitObstacle(obstacle);
-        } else if (!obstacle.passed && obstacle.z > hitDepth + 0.6) {
-            // safely past: knock its time off the journey
-            score = Math.max(0, score - obstacle.score);
-            showPassedCelebration(obstacle);
+            return;
+        }
+        if (!obstacle.jumped && jumpsOver(obstacle)) obstacle.jumped = true;
+        if (!obstacle.passed && obstacle.z > hitDepth + 0.6) {
+            // safely past: knock its time off the journey, and more for going over the top
+            const saved = obstacle.jumped ? obstacle.jumpScore : obstacle.score;
+            score = Math.max(0, score - saved);
+            showPassedCelebration(obstacle, saved);
             obstacle.passed = true;
         }
     });
