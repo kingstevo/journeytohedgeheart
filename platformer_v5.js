@@ -11,7 +11,7 @@
 
 import * as THREE from './assets/three.module.min.js';
 
-let dateOfMeetingInSeconds = new Date("2024-11-21T22:55:00");
+let dateOfMeetingInSeconds = new Date("2026-12-11T10:00:00"); // local time on the player's device
 // Once the meeting date has passed there is nothing left to count down to, so
 // each run becomes a journey of this fixed length instead.
 let fallbackJourneySeconds = 30 * 24 * 60 * 60;
@@ -863,9 +863,9 @@ function addObstacle() {
         { name: 'cactusL', speedFactor: 1, width: 2.2, jumpable: false, tween: false, score: 10800 },
         { name: 'bird', speedFactor: 2, width: 1.2, flyHeight: 1.5, jumpable: true, tween: 'updown', score: 7200 },
         { name: 'cactusCluster', score: 18000 },
-        { name: 'eagle', speedFactor: 4, width: 2, jumpable: false, tween: 'divebomb', score: 1000 },
+        { name: 'eagle', speedFactor: 4, width: 2, jumpable: false, tween: 'divebomb', score: 10800 },
         { name: 'zebra', speedFactor: 3, width: 2.3, jumpable: false, tween: 'trot', score: 10000 },
-        { name: 'lizard', speedFactor: 5, width: 1.4, jumpable: true, tween: 'wobble', score: 0 },
+        { name: 'lizard', speedFactor: 5, width: 1.4, jumpable: true, tween: 'wobble', score: 5400 },
         { name: 'unicorn', speedFactor: 2.5, width: 2, jumpable: false, tween: 'trot', score: 14400 }
     ];
 
